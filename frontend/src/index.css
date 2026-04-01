@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-ink-950 text-slate-200 min-h-screen;
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-ink-800/60 backdrop-blur-xl border border-white/5;
+  }
+  .glow-border {
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.15),
+      0 0 40px -10px rgba(59, 130, 246, 0.35);
+  }
+}

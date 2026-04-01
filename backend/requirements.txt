@@ -1,0 +1,19 @@
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-multipart==0.0.17
+sqlalchemy==2.0.36
+greenlet==3.1.1
+aiosqlite==0.20.0
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+# passlib 1.7.4 expects bcrypt<4.1 (__about__); 4.2+ logs warnings and can misbehave
+bcrypt==4.0.1
+pydantic==2.10.3
+pydantic-settings==2.6.1
+groq==0.13.1
+opencv-python-headless==4.10.0.84
+ultralytics==8.3.28
+numpy>=1.26.4,<2.3.0
+httpx==0.28.1
+email-validator==2.2.0
+aiofiles==24.1.0

@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentinel-backend
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-change-me-use-openssl-rand-hex-32}
+      DATABASE_URL: sqlite+aiosqlite:////data/sentinel.db
+      UPLOAD_DIR: /data/uploads
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
+      YOLO_CONF_MIN: ${YOLO_CONF_MIN:-0.45}
+      YOLO_WEIGHTS: ${YOLO_WEIGHTS:-}
+      LIVE_STREAM_ALLOWED_SCHEMES: ${LIVE_STREAM_ALLOWED_SCHEMES:-rtsp,http,https,rtmp}
+      OPENCV_FFMPEG_CAPTURE_OPTIONS: ${OPENCV_FFMPEG_CAPTURE_OPTIONS:-rtsp_transport;tcp}
+      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://localhost,http://127.0.0.1
+    volumes:
+      - sentinel_data:/data
+    ports:
+      - "8000:8000"
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sentinel-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  sentinel_data:
