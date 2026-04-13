@@ -196,21 +196,28 @@ export default function Live() {
           <div className="rounded-xl overflow-hidden bg-black border border-white/10 aspect-video relative">
             <video
               ref={videoRef}
-              className={`w-full h-full object-cover ${camMasked ? "invisible" : ""}`}
+              className={`w-full h-full object-cover transition-[filter,transform] duration-300 ${
+                camMasked
+                  ? "scale-110 blur-[34px] brightness-[0.88] contrast-[0.92]"
+                  : ""
+              }`}
               playsInline
               muted
             />
             <canvas ref={canvasRef} className="hidden" />
             {camMasked && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-ink-950/95 px-6 text-center border border-amber-500/25">
-                <p className="text-amber-100 text-sm font-semibold">
-                  Preview withheld
-                </p>
-                <p className="text-slate-400 text-xs mt-2 max-w-sm leading-relaxed">
-                  A threat was detected in the last frame analysis. The live camera
-                  image is hidden; scores and labels below are still shown for review.
-                </p>
-              </div>
+              <>
+                <div
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-slate-950/20 to-slate-950/50"
+                  aria-hidden
+                />
+                <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-3 pb-2 pt-10 bg-gradient-to-t from-slate-950/88 to-transparent">
+                  <p className="text-center text-[11px] leading-snug text-amber-100/95">
+                    Live feed blurred: you still see motion and framing; sharp detail
+                    is hidden after a threat signal. Analysis continues on the server.
+                  </p>
+                </div>
+              </>
             )}
             {!camOn && (
               <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-sm p-4 text-center">
@@ -239,32 +246,28 @@ export default function Live() {
                     ? "· alert triggered"
                     : "· no alert"}
                 </p>
-                {!camMasked && (
-                  <>
-                    <div className="flex flex-wrap gap-2">
-                      {(camResult.threats || []).length === 0 ? (
-                        <span className="text-sm text-slate-500">
-                          No threat labels
-                        </span>
-                      ) : (
-                        camResult.threats.map((t) => (
-                          <span
-                            key={t}
-                            className="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs font-medium border border-red-500/20"
-                          >
-                            {t.replace(/_/g, " ")}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                    <p className="text-sm text-slate-300 leading-relaxed">
-                      {camResult.summary}
-                    </p>
-                  </>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {(camResult.threats || []).length === 0 ? (
+                    <span className="text-sm text-slate-500">No threat labels</span>
+                  ) : (
+                    camResult.threats.map((t) => (
+                      <span
+                        key={t}
+                        className="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs font-medium border border-red-500/20"
+                      >
+                        {t.replace(/_/g, " ")}
+                      </span>
+                    ))
+                  )}
+                </div>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  {camMasked && camResult.summary && camResult.summary.length > 160
+                    ? `${camResult.summary.slice(0, 160)}…`
+                    : camResult.summary}
+                </p>
                 {camMasked && (
-                  <p className="text-xs text-amber-200/90 pt-1">
-                    Threat labels and summary are hidden while content is withheld.
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Summary may be shortened while the preview is blurred.
                   </p>
                 )}
               </>

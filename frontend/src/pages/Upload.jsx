@@ -9,6 +9,8 @@ import {
   ChevronUp,
 } from "lucide-react";
 
+const MAX_BATCH = 10;
+
 function formatScore(v) {
   if (v.status === "failed") {
     return { text: "—", sub: "Processing failed", muted: true };
@@ -32,15 +34,6 @@ function VideoPreviewPanel({ videoId, mediaWithheld }) {
   const blobUrlRef = useRef(null);
 
   useEffect(() => {
-    if (mediaWithheld) {
-      setSrc(null);
-      setErr("");
-      if (blobUrlRef.current) {
-        URL.revokeObjectURL(blobUrlRef.current);
-        blobUrlRef.current = null;
-      }
-      return undefined;
-    }
     let cancelled = false;
     setSrc(null);
     setErr("");
@@ -66,19 +59,7 @@ function VideoPreviewPanel({ videoId, mediaWithheld }) {
         blobUrlRef.current = null;
       }
     };
-  }, [videoId, mediaWithheld]);
-
-  if (mediaWithheld) {
-    return (
-      <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-6 py-10 text-center">
-        <p className="text-amber-100 text-sm font-semibold">Content withheld</p>
-        <p className="text-slate-400 text-xs mt-2 max-w-md mx-auto leading-relaxed">
-          A threat was detected for this upload. The video is not shown here, and
-          download playback is blocked by the API.
-        </p>
-      </div>
-    );
-  }
+  }, [videoId]);
 
   if (err) {
     return <p className="text-sm text-red-400 py-4">{err}</p>;
@@ -91,20 +72,42 @@ function VideoPreviewPanel({ videoId, mediaWithheld }) {
       </div>
     );
   }
+
   return (
-    <video
-      className="w-full max-h-[min(360px,50vh)] object-contain block mx-auto rounded-lg bg-black"
-      controls
-      playsInline
-      preload="metadata"
-      src={src}
-    />
+    <div className="relative w-full max-h-[min(360px,50vh)] mx-auto rounded-lg overflow-hidden bg-black ring-1 ring-white/10">
+      <video
+        className={`w-full max-h-[min(360px,50vh)] object-contain block mx-auto ${
+          mediaWithheld
+            ? "scale-110 blur-[36px] brightness-[0.88] contrast-[0.92]"
+            : ""
+        }`}
+        controls
+        playsInline
+        preload="metadata"
+        src={src}
+      />
+      {mediaWithheld && (
+        <>
+          <div
+            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-slate-950/25 to-slate-950/55"
+            aria-hidden
+          />
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 px-3 pb-2 pt-8 bg-gradient-to-t from-slate-950/90 to-transparent">
+            <p className="text-center text-[11px] leading-snug text-amber-100/95">
+              Privacy blur: motion and layout stay visible; fine detail is obscured
+              because a threat was flagged. Audio/context use normal controls.
+            </p>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
 export default function Upload() {
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
+  const [batchLog, setBatchLog] = useState([]);
   const [videos, setVideos] = useState([]);
   const [expandedId, setExpandedId] = useState(null);
 
@@ -127,36 +130,66 @@ export default function Upload() {
   }, [needsPoll, refresh]);
 
   async function onFile(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const raw = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!raw.length) return;
+
+    let files = raw;
+    let note = "";
+    if (files.length > MAX_BATCH) {
+      note = ` Only the first ${MAX_BATCH} files were queued.`;
+      files = files.slice(0, MAX_BATCH);
+    }
+
     setUploading(true);
     setMessage("");
-    try {
-      await uploadVideo(file);
-      setMessage(
-        "Upload received — analysis runs in the background; scores update when complete."
+    setBatchLog(
+      files.map((f) => ({ name: f.name, status: "pending", detail: "" }))
+    );
+
+    const results = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      setBatchLog((prev) =>
+        prev.map((row, j) =>
+          j === i ? { ...row, status: "uploading", detail: "" } : row
+        )
       );
-      refresh();
-    } catch (err) {
-      const status = err.response?.status;
-      if (status === 413) {
-        setMessage(
-          "File too large for the server or proxy (HTTP 413). Use a smaller clip or raise client_max_body_size / upload limits in nginx."
+      try {
+        await uploadVideo(file);
+        results.push({ ok: true, name: file.name });
+        setBatchLog((prev) =>
+          prev.map((row, j) =>
+            j === i ? { ...row, status: "done", detail: "" } : row
+          )
         );
-        return;
+      } catch (err) {
+        const status = err.response?.status;
+        let detail =
+          status === 413
+            ? "Too large (413)"
+            : err.response?.data?.detail || err.message || "Failed";
+        if (typeof detail !== "string") {
+          detail = "Failed";
+        }
+        results.push({ ok: false, name: file.name, detail });
+        setBatchLog((prev) =>
+          prev.map((row, j) =>
+            j === i ? { ...row, status: "error", detail } : row
+          )
+        );
       }
-      const d = err.response?.data?.detail;
-      const msg =
-        typeof d === "string"
-          ? d
-          : Array.isArray(d)
-            ? d.map((x) => x.msg || JSON.stringify(x)).join("; ")
-            : err.message || "Upload failed";
-      setMessage(msg);
-    } finally {
-      setUploading(false);
-      e.target.value = "";
     }
+
+    const okN = results.filter((r) => r.ok).length;
+    const failN = results.length - okN;
+    setMessage(
+      failN
+        ? `Finished: ${okN} uploaded, ${failN} failed.${note}`
+        : `Uploaded ${okN} file(s). Analysis runs in the background.${note}`
+    );
+    setUploading(false);
+    refresh();
   }
 
   return (
@@ -167,14 +200,17 @@ export default function Upload() {
         </h1>
         <p className="mt-1 text-slate-400">
           <span className="text-slate-300">Groq</span> vision scores threat from
-          sampled frames. Tune sensitivity on the{" "}
-          <span className="text-slate-300">Threat policy</span> tab.
+          sampled frames. You can select{" "}
+          <span className="text-slate-300">up to {MAX_BATCH} videos</span> at once.
+          Tune rules on the <span className="text-slate-300">Threat policy</span>{" "}
+          tab.
         </p>
       </div>
 
       <label className="block glass rounded-2xl border border-dashed border-white/15 hover:border-blue-500/40 transition-colors cursor-pointer p-14 text-center">
         <input
           type="file"
+          multiple
           accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,.mkv"
           className="hidden"
           disabled={uploading}
@@ -186,18 +222,50 @@ export default function Upload() {
           <UploadCloud className="w-12 h-12 text-blue-400 mx-auto" />
         )}
         <p className="mt-4 font-medium text-white">
-          Drop a video or click to browse
+          Drop videos or click to browse
         </p>
         <p className="mt-1 text-sm text-slate-500">
-          MP4, WebM, MOV, AVI, MKV — max size limited by server config
+          Up to {MAX_BATCH} files per selection — MP4, WebM, MOV, AVI, MKV
         </p>
       </label>
+
+      {batchLog.length > 0 && (
+        <ul className="glass rounded-xl border border-white/10 divide-y divide-white/5 text-sm max-w-2xl">
+          {batchLog.map((row, i) => (
+            <li
+              key={`${row.name}-${i}`}
+              className="px-4 py-2 flex items-center justify-between gap-3"
+            >
+              <span className="text-slate-300 truncate font-mono text-xs">
+                {row.name}
+              </span>
+              <span
+                className={
+                  row.status === "done"
+                    ? "text-emerald-400 shrink-0"
+                    : row.status === "error"
+                      ? "text-red-400 shrink-0"
+                      : row.status === "uploading"
+                        ? "text-blue-400 shrink-0"
+                        : "text-slate-500 shrink-0"
+                }
+              >
+                {row.status === "done" && "Queued"}
+                {row.status === "uploading" && "Uploading…"}
+                {row.status === "pending" && "Waiting"}
+                {row.status === "error" && (row.detail || "Error")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {message && (
         <p
           className={`text-sm px-4 py-2 rounded-lg ${
-            message.includes("failed") || message.includes("detail")
-              ? "bg-red-500/10 text-red-300 border border-red-500/20"
+            message.toLowerCase().includes("failed") ||
+            message.includes("failed.")
+              ? "bg-amber-500/10 text-amber-200 border border-amber-500/25"
               : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
           }`}
         >
@@ -211,7 +279,8 @@ export default function Upload() {
             Your uploads
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Watch the file below; threat score and labels update after analysis.
+            If a threat is flagged, playback uses a strong blur so context and motion
+            stay visible without sharp detail.
           </p>
         </div>
         <ul className="divide-y divide-white/5">
@@ -233,15 +302,17 @@ export default function Upload() {
                     </p>
                     <p className="text-xs text-slate-500">
                       {sc.sub}
-                      {!v.media_withheld && v.summary
+                      {v.summary
                         ? ` · ${
-                            v.summary.length > 100
-                              ? `${v.summary.slice(0, 100)}…`
-                              : v.summary
+                            v.media_withheld
+                              ? v.summary.length > 90
+                                ? `${v.summary.slice(0, 90)}…`
+                                : v.summary
+                              : v.summary.length > 100
+                                ? `${v.summary.slice(0, 100)}…`
+                                : v.summary
                           }`
-                        : v.media_withheld
-                          ? " · Summary withheld"
-                          : ""}
+                        : ""}
                     </p>
                   </div>
                   <span
@@ -280,7 +351,7 @@ export default function Upload() {
                       videoId={v.id}
                       mediaWithheld={Boolean(v.media_withheld)}
                     />
-                    {!v.media_withheld && (v.threats || []).length > 0 && (
+                    {(v.threats || []).length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {v.threats.map((t) => (
                           <span

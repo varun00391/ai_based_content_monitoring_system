@@ -154,11 +154,6 @@ async def get_video_media(
     v = result.scalar_one_or_none()
     if not v:
         raise HTTPException(404, "Not found")
-    if bool(getattr(v, "media_withheld", False)):
-        raise HTTPException(
-            403,
-            "This media is withheld because automated screening flagged content.",
-        )
     if not os.path.isfile(v.stored_path):
         raise HTTPException(404, "File missing on disk")
     ext = os.path.splitext(v.stored_path)[1].lower()
