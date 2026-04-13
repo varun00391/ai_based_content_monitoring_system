@@ -70,6 +70,22 @@ export async function toggleStream(id) {
   return data;
 }
 
+export async function fetchThreatPolicy() {
+  const { data } = await api.get("/threat-policy");
+  return data;
+}
+
+export async function updateThreatPolicy(body) {
+  const { data } = await api.put("/threat-policy", body);
+  return data;
+}
+
+/** One JPEG frame from getUserMedia → Groq analysis */
+export async function analyzeBrowserFrame(body) {
+  const { data } = await api.post("/streams/browser-analyze", body);
+  return data;
+}
+
 export async function fetchModerationQueue() {
   const { data } = await api.get("/moderation/queue");
   return data;

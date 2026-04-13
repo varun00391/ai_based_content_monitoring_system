@@ -26,6 +26,10 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # JSON arrays of short strings; alert threshold 0–100 for user-defined "threat" sensitivity
+    threat_focus_json: Mapped[str] = mapped_column(Text, default="[]")
+    threat_ignore_json: Mapped[str] = mapped_column(Text, default="[]")
+    threat_alert_threshold: Mapped[float] = mapped_column(Float, default=60.0)
 
     videos: Mapped[list["VideoAsset"]] = relationship(back_populates="owner")
     streams: Mapped[list["LiveStream"]] = relationship(back_populates="owner")
@@ -50,6 +54,7 @@ class VideoAsset(Base):
         DateTime(timezone=True), nullable=True
     )
     detections_json: Mapped[str] = mapped_column(Text, default="[]")
+    media_withheld: Mapped[bool] = mapped_column(Boolean, default=False)
 
     owner: Mapped["User"] = relationship(back_populates="videos")
     moderation_items: Mapped[list["ModerationItem"]] = relationship(

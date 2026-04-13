@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { uploadVideo, fetchVideos, fetchVideoMediaBlob } from "../api/client";
 import {
   UploadCloud,
@@ -31,138 +26,21 @@ function formatScore(v) {
   };
 }
 
-function DetectionOverlayLayer({ videoRef, boxes }) {
-  const [geo, setGeo] = useState(null);
-
-  const measure = useCallback(() => {
-    const v = videoRef.current;
-    if (!v || !v.videoWidth) return;
-    const crw = v.clientWidth;
-    const crh = v.clientHeight;
-    const vw = v.videoWidth;
-    const vh = v.videoHeight;
-    const scale = Math.min(crw / vw, crh / vh);
-    const dw = vw * scale;
-    const dh = vh * scale;
-    const ox = (crw - dw) / 2;
-    const oy = (crh - dh) / 2;
-    setGeo({ ox, oy, dw, dh });
-  }, [videoRef]);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return undefined;
-    measure();
-    v.addEventListener("loadedmetadata", measure);
-    v.addEventListener("resize", measure);
-    window.addEventListener("resize", measure);
-    return () => {
-      v.removeEventListener("loadedmetadata", measure);
-      v.removeEventListener("resize", measure);
-      window.removeEventListener("resize", measure);
-    };
-  }, [videoRef, measure, boxes]);
-
-  if (!geo || !boxes?.length) return null;
-
-  return (
-    <>
-      {boxes.map((b, i) => (
-        <div
-          key={i}
-          className={`absolute border-2 rounded-sm ${
-            b.highlight
-              ? "border-red-400 shadow-[0_0_14px_rgba(248,113,113,0.45)]"
-              : "border-cyan-400/75"
-          }`}
-          style={{
-            left: geo.ox + b.xn1 * geo.dw,
-            top: geo.oy + b.yn1 * geo.dh,
-            width: Math.max(4, (b.xn2 - b.xn1) * geo.dw),
-            height: Math.max(4, (b.yn2 - b.yn1) * geo.dh),
-          }}
-        >
-          <span className="absolute -top-6 left-0 whitespace-nowrap text-[10px] leading-none px-1.5 py-0.5 rounded bg-black/85 text-white font-medium border border-white/15">
-            {b.label}{" "}
-            {typeof b.conf === "number" ? `${Math.round(b.conf * 100)}%` : ""}
-          </span>
-        </div>
-      ))}
-    </>
-  );
-}
-
-function VideoPlayerWithDetections({ src, detections }) {
-  const videoRef = useRef(null);
-  const [boxes, setBoxes] = useState([]);
-
-  const pickBoxes = useCallback(
-    (t) => {
-      const dets = detections || [];
-      if (!dets.length) {
-        setBoxes([]);
-        return;
-      }
-      let best = dets[0];
-      let bestAbs = Math.abs(dets[0].time_sec - t);
-      for (let i = 1; i < dets.length; i++) {
-        const k = dets[i];
-        const a = Math.abs(k.time_sec - t);
-        if (a < bestAbs) {
-          bestAbs = a;
-          best = k;
-        }
-      }
-      if (bestAbs > 2.5) setBoxes([]);
-      else setBoxes(best.boxes || []);
-    },
-    [detections]
-  );
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !src) return undefined;
-    const onTime = () => pickBoxes(video.currentTime);
-    video.addEventListener("timeupdate", onTime);
-    video.addEventListener("seeked", onTime);
-    video.addEventListener("loadeddata", onTime);
-    return () => {
-      video.removeEventListener("timeupdate", onTime);
-      video.removeEventListener("seeked", onTime);
-      video.removeEventListener("loadeddata", onTime);
-    };
-  }, [src, pickBoxes]);
-
-  return (
-    <div className="relative w-full rounded-lg overflow-hidden bg-black">
-      <video
-        ref={videoRef}
-        className="w-full max-h-[min(360px,50vh)] object-contain block mx-auto"
-        controls
-        playsInline
-        preload="metadata"
-        src={src}
-      />
-      <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-lg">
-        <DetectionOverlayLayer videoRef={videoRef} boxes={boxes} />
-      </div>
-      {(detections || []).some((k) => (k.boxes || []).length > 0) && (
-        <p className="text-[11px] text-slate-500 px-1 pt-2">
-          Bounding boxes: YOLOv8 (COCO). Red highlight ties to LLM threat context
-          and score; cyan shows other confident detections on sampled frames (seek
-          near those timestamps).
-        </p>
-      )}
-    </div>
-  );
-}
-
-function VideoPreviewPanel({ videoId, detections }) {
+function VideoPreviewPanel({ videoId, mediaWithheld }) {
   const [src, setSrc] = useState(null);
   const [err, setErr] = useState("");
   const blobUrlRef = useRef(null);
 
   useEffect(() => {
+    if (mediaWithheld) {
+      setSrc(null);
+      setErr("");
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+      return undefined;
+    }
     let cancelled = false;
     setSrc(null);
     setErr("");
@@ -188,7 +66,19 @@ function VideoPreviewPanel({ videoId, detections }) {
         blobUrlRef.current = null;
       }
     };
-  }, [videoId]);
+  }, [videoId, mediaWithheld]);
+
+  if (mediaWithheld) {
+    return (
+      <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-6 py-10 text-center">
+        <p className="text-amber-100 text-sm font-semibold">Content withheld</p>
+        <p className="text-slate-400 text-xs mt-2 max-w-md mx-auto leading-relaxed">
+          A threat was detected for this upload. The video is not shown here, and
+          download playback is blocked by the API.
+        </p>
+      </div>
+    );
+  }
 
   if (err) {
     return <p className="text-sm text-red-400 py-4">{err}</p>;
@@ -201,7 +91,15 @@ function VideoPreviewPanel({ videoId, detections }) {
       </div>
     );
   }
-  return <VideoPlayerWithDetections src={src} detections={detections} />;
+  return (
+    <video
+      className="w-full max-h-[min(360px,50vh)] object-contain block mx-auto rounded-lg bg-black"
+      controls
+      playsInline
+      preload="metadata"
+      src={src}
+    />
+  );
 }
 
 export default function Upload() {
@@ -236,7 +134,7 @@ export default function Upload() {
     try {
       await uploadVideo(file);
       setMessage(
-        "Upload received — analysis runs in the background; scores and boxes update when complete."
+        "Upload received — analysis runs in the background; scores update when complete."
       );
       refresh();
     } catch (err) {
@@ -268,10 +166,9 @@ export default function Upload() {
           Upload
         </h1>
         <p className="mt-1 text-slate-400">
-          <span className="text-slate-300">Groq Llama 4 Scout</span> scores threat
-          from sampled frames. <span className="text-slate-300">YOLOv8</span> draws
-          bounding boxes on those same samples (aligned to playback time). If
-          ultralytics is not installed, boxes will be empty but scoring still works.
+          <span className="text-slate-300">Groq</span> vision scores threat from
+          sampled frames. Tune sensitivity on the{" "}
+          <span className="text-slate-300">Threat policy</span> tab.
         </p>
       </div>
 
@@ -314,8 +211,7 @@ export default function Upload() {
             Your uploads
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Watch with detection overlay. Score updates after analysis; boxes use
-            keyframe times (~every segment of the video).
+            Watch the file below; threat score and labels update after analysis.
           </p>
         </div>
         <ul className="divide-y divide-white/5">
@@ -337,13 +233,15 @@ export default function Upload() {
                     </p>
                     <p className="text-xs text-slate-500">
                       {sc.sub}
-                      {v.summary
+                      {!v.media_withheld && v.summary
                         ? ` · ${
                             v.summary.length > 100
                               ? `${v.summary.slice(0, 100)}…`
                               : v.summary
                           }`
-                        : ""}
+                        : v.media_withheld
+                          ? " · Summary withheld"
+                          : ""}
                     </p>
                   </div>
                   <span
@@ -380,9 +278,9 @@ export default function Upload() {
                   <div className="px-6 pb-5 pt-0 border-t border-white/5 bg-ink-900/40">
                     <VideoPreviewPanel
                       videoId={v.id}
-                      detections={v.detections || []}
+                      mediaWithheld={Boolean(v.media_withheld)}
                     />
-                    {(v.threats || []).length > 0 && (
+                    {!v.media_withheld && (v.threats || []).length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {v.threats.map((t) => (
                           <span

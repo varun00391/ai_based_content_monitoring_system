@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Annotated
 
@@ -7,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import LiveStream
-from app.schemas import StreamCreate, StreamOut
+from app.models import LiveStream, User
+from app.schemas import BrowserAnalyzeBody, BrowserCameraAnalysisOut, StreamCreate, StreamOut
+from app.services.browser_frame import analyze_browser_image_base64
+from app.services.threat_policy import policy_dict_from_user
 
 router = APIRouter(prefix="/streams", tags=["streams"])
 
@@ -51,6 +54,39 @@ async def create_stream(
     await db.commit()
     await db.refresh(stream)
     return stream_to_out(stream)
+
+
+@router.post("/browser-analyze", response_model=BrowserCameraAnalysisOut)
+async def analyze_browser_webcam_frame(
+    body: BrowserAnalyzeBody,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Analyze one JPEG frame from the user's browser camera (getUserMedia)."""
+    r = await db.execute(select(User).where(User.id == user.id))
+    u = r.scalar_one_or_none()
+    if not u:
+        raise HTTPException(404, "User not found")
+    policy = policy_dict_from_user(u)
+    try:
+        out = await asyncio.to_thread(
+            analyze_browser_image_base64,
+            body.image_base64,
+            body.label,
+            policy,
+            u,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return BrowserCameraAnalysisOut(
+        threat_score=float(out.get("threat_score", 0)),
+        threats=list(out.get("threats") or []),
+        summary=str(out.get("summary", "")),
+        needs_human_review=bool(out.get("needs_human_review", False)),
+        user_alert_triggered=bool(out.get("user_alert_triggered", False)),
+        matched_focus_keywords=list(out.get("matched_focus_keywords") or []),
+        media_withheld=bool(out.get("media_withheld", False)),
+    )
 
 
 @router.get("", response_model=list[StreamOut])

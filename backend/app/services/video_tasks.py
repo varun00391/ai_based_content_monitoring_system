@@ -8,12 +8,16 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.database import SessionLocal
-from app.models import LiveStream, ModerationItem, VideoAsset
+from app.models import LiveStream, ModerationItem, User, VideoAsset
 from app.services.activity import bump_hourly
 from app.services.frame_signals import extract_video_for_analysis
 from app.services.groq_client import analyze_with_groq
 from app.services.live_stream_capture import grab_live_sample
-from app.services.yolo_detect import tag_boxes_for_threats
+from app.services.threat_policy import (
+    compute_user_alert,
+    media_preview_withheld,
+    policy_dict_from_user,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +67,15 @@ async def _process_video_asset_locked(video_id: int) -> None:
                 logger.info("Video analysis skip id=%s (already completed)", video_id)
                 return
             stored_path = video.stored_path
+            owner_id = video.owner_id
             video.status = "processing"
             await db.commit()
-        logger.info("Video id=%s status=processing, running OpenCV/YOLO…", video_id)
+        logger.info("Video id=%s status=processing, running OpenCV sampling…", video_id)
+
+        async with SessionLocal() as db:
+            ur = await db.execute(select(User).where(User.id == owner_id))
+            owner = ur.scalar_one_or_none()
+        policy = policy_dict_from_user(owner)
 
         bundle = await asyncio.to_thread(
             extract_video_for_analysis, stored_path, 5
@@ -81,12 +91,7 @@ async def _process_video_asset_locked(video_id: int) -> None:
         )
 
         analysis = await asyncio.to_thread(
-            analyze_with_groq, signals, "uploaded_video", frames_b64
-        )
-        keyframes = tag_boxes_for_threats(
-            keyframes,
-            analysis.get("threats") or [],
-            float(analysis.get("threat_score", 0)),
+            analyze_with_groq, signals, "uploaded_video", frames_b64, policy
         )
 
         async with SessionLocal() as db:
@@ -98,15 +103,25 @@ async def _process_video_asset_locked(video_id: int) -> None:
             threats_list = analysis.get("threats") or []
             if not isinstance(threats_list, list):
                 threats_list = []
+            threats_list = [t for t in threats_list if isinstance(t, str)]
+            matched = analysis.get("matched_focus_keywords") or []
+            if not isinstance(matched, list):
+                matched = []
 
             video.detections_json = json.dumps(keyframes, default=str)
             video.threat_score = float(analysis.get("threat_score", 0))
-            video.threats = _threats_json([t for t in threats_list if isinstance(t, str)])
+            video.threats = _threats_json(threats_list)
             video.summary = str(analysis.get("summary", ""))[:2000]
             video.needs_review = bool(analysis.get("needs_human_review", False))
             video.processed_at = datetime.now(timezone.utc)
             video.status = "completed"
-            alert = video.threat_score >= 60 or len(threats_list) > 0
+            video.media_withheld = media_preview_withheld(threats_list)
+            alert = compute_user_alert(
+                video.threat_score,
+                threats_list,
+                matched,
+                owner,
+            )
             if alert:
                 video.alert_sent = True
             if video.threat_score < 35 and not video.needs_review:
@@ -151,6 +166,10 @@ async def simulate_live_tick(stream_id: int) -> None:
         if not stream or not stream.active:
             return
 
+        r_owner = await db.execute(select(User).where(User.id == stream.owner_id))
+        owner = r_owner.scalar_one_or_none()
+        policy = policy_dict_from_user(owner)
+
         bundle = await asyncio.to_thread(
             grab_live_sample, stream.source_url, stream.name
         )
@@ -169,7 +188,7 @@ async def simulate_live_tick(stream_id: int) -> None:
                 "frames_sampled": 0,
             }
             analysis = await asyncio.to_thread(
-                analyze_with_groq, signals, "live_stream", None
+                analyze_with_groq, signals, "live_stream", None, policy
             )
             summary = analysis["summary"]
             if err:
@@ -177,20 +196,34 @@ async def simulate_live_tick(stream_id: int) -> None:
             stream.last_frame_summary = summary[:2000]
         else:
             analysis = await asyncio.to_thread(
-                analyze_with_groq, signals, "live_stream", frames_b64
+                analyze_with_groq, signals, "live_stream", frames_b64, policy
             )
             stream.last_frame_summary = analysis["summary"]
 
+        threats_list = analysis.get("threats") or []
+        if not isinstance(threats_list, list):
+            threats_list = []
+        threats_list = [t for t in threats_list if isinstance(t, str)]
+        matched = analysis.get("matched_focus_keywords") or []
+        if not isinstance(matched, list):
+            matched = []
+
         stream.threat_score = analysis["threat_score"]
-        stream.threats = _threats_json(analysis["threats"])
+        stream.threats = _threats_json(threats_list)
         stream.last_event_at = datetime.now(timezone.utc)
 
-        if analysis["threat_score"] >= 55 or analysis["threats"]:
+        alert_live = compute_user_alert(
+            float(analysis["threat_score"]),
+            threats_list,
+            matched,
+            owner,
+        )
+        if analysis["threat_score"] >= 55 or threats_list:
             await bump_hourly(
                 db,
                 videos=0,
                 threats=1,
-                alerts=1 if analysis["threat_score"] >= 65 else 0,
+                alerts=1 if alert_live else 0,
             )
 
         await db.commit()

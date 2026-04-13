@@ -9,6 +9,7 @@ import Upload from "./pages/Upload.jsx";
 import Live from "./pages/Live.jsx";
 import Moderation from "./pages/Moderation.jsx";
 import Analytics from "./pages/Analytics.jsx";
+import ThreatPolicy from "./pages/ThreatPolicy.jsx";
 
 function PrivateRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="live" element={<Live />} />
         <Route path="moderation" element={<Moderation />} />
         <Route path="analytics" element={<Analytics />} />
+        <Route path="threat-policy" element={<ThreatPolicy />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

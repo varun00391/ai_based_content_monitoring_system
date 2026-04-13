@@ -41,16 +41,20 @@ async def init_db() -> None:
     if "sqlite" not in settings.database_url:
         return
 
+    _alters = [
+        "ALTER TABLE video_assets ADD COLUMN detections_json TEXT DEFAULT '[]'",
+        "ALTER TABLE video_assets ADD COLUMN media_withheld INTEGER DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN threat_focus_json TEXT DEFAULT '[]'",
+        "ALTER TABLE users ADD COLUMN threat_ignore_json TEXT DEFAULT '[]'",
+        "ALTER TABLE users ADD COLUMN threat_alert_threshold REAL DEFAULT 60.0",
+    ]
     try:
         async with engine.connect() as conn:
-            try:
-                await conn.execute(
-                    text(
-                        "ALTER TABLE video_assets ADD COLUMN detections_json TEXT DEFAULT '[]'"
-                    )
-                )
-                await conn.commit()
-            except Exception:
-                await conn.rollback()
+            for stmt in _alters:
+                try:
+                    await conn.execute(text(stmt))
+                    await conn.commit()
+                except Exception:
+                    await conn.rollback()
     except Exception:
         pass

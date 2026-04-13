@@ -10,8 +10,6 @@ services:
       UPLOAD_DIR: /data/uploads
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
-      YOLO_CONF_MIN: ${YOLO_CONF_MIN:-0.45}
-      YOLO_WEIGHTS: ${YOLO_WEIGHTS:-}
       LIVE_STREAM_ALLOWED_SCHEMES: ${LIVE_STREAM_ALLOWED_SCHEMES:-rtsp,http,https,rtmp}
       OPENCV_FFMPEG_CAPTURE_OPTIONS: ${OPENCV_FFMPEG_CAPTURE_OPTIONS:-rtsp_transport;tcp}
       CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://localhost,http://127.0.0.1

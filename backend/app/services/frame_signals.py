@@ -6,7 +6,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.services.yolo_detect import detect_boxes_on_frame
 
 # Groq: max 5 images; base64 payload per image should stay under ~4MB.
 _MAX_B64_CHARS = 3_500_000
@@ -51,7 +50,7 @@ def extract_video_for_analysis(
     jpeg_quality: int = 82,
 ) -> dict:
     """
-    Sample frames: signals + JPEG base64 for Groq + YOLO keyframes with boxes.
+    Sample frames: signals + JPEG base64 for Groq; keyframes hold timing only (no object boxes).
     """
     empty_signals = {
         "frames_sampled": 0,
@@ -111,15 +110,11 @@ def extract_video_for_analysis(
             jpegs.append(enc)
 
         time_sec = float(idx / fps) if fps > 0 else float(count)
-        try:
-            boxes = detect_boxes_on_frame(frame)
-        except Exception:
-            boxes = []
         detection_keyframes.append(
             {
                 "time_sec": round(time_sec, 3),
                 "frame_index": count,
-                "boxes": boxes,
+                "boxes": [],
             }
         )
 

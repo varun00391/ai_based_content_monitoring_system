@@ -38,6 +38,7 @@ class VideoOut(BaseModel):
     needs_review: bool
     auto_resolved: bool
     alert_sent: bool
+    media_withheld: bool = False
     created_at: datetime
     processed_at: datetime | None
     detections: list[dict[str, Any]] = Field(default_factory=list)
@@ -119,3 +120,37 @@ class AnalyticsInsights(BaseModel):
     alerts_triggered: int
     auto_resolved_count: int
     needs_review_count: int
+
+
+class FocusRule(BaseModel):
+    keyword: str = Field(min_length=1, max_length=200)
+    alert_threshold: float = Field(default=60.0, ge=0.0, le=100.0)
+
+
+class ThreatPolicyOut(BaseModel):
+    focus_rules: list[FocusRule]
+    ignore_items: list[str]
+    default_alert_threshold: float = Field(ge=0.0, le=100.0)
+
+
+class ThreatPolicyUpdate(BaseModel):
+    focus_rules: list[FocusRule] = Field(default_factory=list, max_length=30)
+    ignore_items: list[str] = Field(default_factory=list, max_length=50)
+    default_alert_threshold: float = Field(default=60.0, ge=0.0, le=100.0)
+
+
+class BrowserAnalyzeBody(BaseModel):
+    image_base64: str = Field(
+        min_length=1, description="Raw base64 or data:image/jpeg;base64,..."
+    )
+    label: str = Field(default="This device", max_length=200)
+
+
+class BrowserCameraAnalysisOut(BaseModel):
+    threat_score: float
+    threats: list[str]
+    summary: str
+    needs_human_review: bool
+    user_alert_triggered: bool
+    matched_focus_keywords: list[str] = Field(default_factory=list)
+    media_withheld: bool = False

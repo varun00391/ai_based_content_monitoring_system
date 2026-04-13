@@ -215,7 +215,7 @@ export default function Dashboard() {
             </h2>
             <p className="text-sm text-slate-500">
               Recent videos and active streams with scores. Refreshes every 5s. Analysis
-              can take 1–5+ minutes on first run (YOLO model download) or slow Groq vision
+              can take a few minutes on first run or when Groq vision is slow
               calls; status moves pending → processing → completed.
             </p>
           </div>

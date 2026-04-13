@@ -21,7 +21,6 @@ import cv2
 import numpy as np
 
 from app.services.frame_signals import _frame_to_jpeg_b64
-from app.services.yolo_detect import detect_boxes_on_frame
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +59,7 @@ def _failure(reason: str, name_hint: str = "") -> dict:
 
 def grab_live_sample(source_url: str, stream_name: str = "") -> dict:
     """
-    Read up to two consecutive frames for motion + one JPEG + optional YOLO boxes.
+    Read up to two consecutive frames for motion + one JPEG for vision scoring.
     Returns the same top-level keys as extract_video_for_analysis.
     """
     u = (source_url or "").strip()
@@ -105,11 +104,6 @@ def grab_live_sample(source_url: str, stream_name: str = "") -> dict:
         jpeg = _frame_to_jpeg_b64(frame, max_side=640, jpeg_quality=82)
         jpegs = [jpeg] if jpeg else []
 
-        try:
-            boxes = detect_boxes_on_frame(frame)
-        except Exception:
-            boxes = []
-
         signals = {
             "frames_sampled": 1,
             "motion_index": motion,
@@ -122,7 +116,7 @@ def grab_live_sample(source_url: str, stream_name: str = "") -> dict:
             "signals": signals,
             "frame_jpegs_b64": jpegs,
             "detection_keyframes": [
-                {"time_sec": 0.0, "frame_index": 0, "boxes": boxes}
+                {"time_sec": 0.0, "frame_index": 0, "boxes": []}
             ],
         }
     except Exception as e:

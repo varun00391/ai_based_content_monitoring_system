@@ -7,6 +7,7 @@ import {
   BarChart3,
   LogOut,
   Video,
+  Target,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 
@@ -16,6 +17,7 @@ const nav = [
   { to: "/app/live", label: "Live", icon: Radio },
   { to: "/app/moderation", label: "Moderation", icon: ShieldCheck },
   { to: "/app/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/app/threat-policy", label: "Threat policy", icon: Target },
 ];
 
 export default function Layout() {

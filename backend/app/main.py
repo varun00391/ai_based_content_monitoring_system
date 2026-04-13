@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.database import init_db
-from app.routers import analytics, auth, moderation, streams, videos
+from app.routers import analytics, auth, moderation, policy, streams, videos
 
 # Large video uploads: bigger in-memory buffer before spooling; wider non-file part cap.
 starlette_formparsers.MultiPartParser.max_file_size = 32 * 1024 * 1024
@@ -81,6 +81,7 @@ app.include_router(videos.router, prefix="/api")
 app.include_router(streams.router, prefix="/api")
 app.include_router(moderation.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
+app.include_router(policy.router, prefix="/api")
 
 
 @app.get("/api/health")
